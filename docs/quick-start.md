@@ -13,7 +13,9 @@ composer require simflex/lightbox
 Скопируйте папку `dist/` пакета (в ней два файла: `lightbox.js` и `lightbox.css`) туда, откуда сайт отдаёт статику, и подключите:
 
 ```html
+<link rel="stylesheet" href="/assets/lightbox/slider.css">
 <link rel="stylesheet" href="/assets/lightbox/lightbox.css">
+<script src="/assets/lightbox/slider.js" defer></script>
 <script src="/assets/lightbox/lightbox.js" defer></script>
 ```
 

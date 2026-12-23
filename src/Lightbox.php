@@ -4,7 +4,7 @@ namespace Simflex\Lightbox;
 
 final class Lightbox
 {
-    public const VERSION = '1.0.0';
+    public const VERSION = '2.0.0';
 
     private function __construct()
     {
@@ -20,10 +20,22 @@ final class Lightbox
         return ['css' => 'lightbox.css', 'js' => 'lightbox.js'];
     }
 
+    public static function sliderFiles(): array
+    {
+        return ['css' => 'slider.css', 'js' => 'slider.js'];
+    }
+
     public static function paths(): array
     {
         $dist = self::distPath();
 
         return array_map(static fn(string $file): string => $dist . '/' . $file, self::files());
+    }
+
+    public static function sliderPaths(): array
+    {
+        $dist = self::distPath();
+
+        return array_map(static fn(string $file): string => $dist . '/' . $file, self::sliderFiles());
     }
 }

@@ -1,9 +1,11 @@
-# simflex lightbox — лайтбокс для сайтов и CMS
+# simflex lightbox — слайдер и лайтбокс для сайтов и CMS
 
-Окно просмотра фото и видео поверх страницы. Один скрипт и один файл стилей, без зависимостей и без сборки.
+Слайдер для страниц (`SimflexSlider`, замена Swiper с тем же интерфейсом) и окно просмотра фото и видео на его основе. Без зависимостей и без сборки.
 Цвета и скругления берутся из дизайн-системы сайта (`--lb-*` и токены Simflex), серверная часть — только пути к файлам (PHP 8.1+).
 
-**Умеет:**
+Слайдер описан отдельно: [docs/slider.md](docs/slider.md).
+
+**Окно умеет:**
 - фото, видео (свой плеер), YouTube / RuTube / VK / Vimeo, блоки со страницы (inline) и произвольный HTML;
 - листание свайпом, стрелками и миниатюрами внизу; закрытие свайпом вниз, по Esc и по кнопке «Назад» в браузере;
 - приближение двойным нажатием, двумя пальцами, колесом мыши и клавишами `+` / `−`; на телефоне кнопки скрываются, пока фото приближено;
@@ -31,10 +33,13 @@ use Simflex\Lightbox\Lightbox;
 
 Lightbox::distPath();   // каталог со статикой: lightbox.js и lightbox.css
 Lightbox::files();      // ['css' => 'lightbox.css', 'js' => 'lightbox.js']
+Lightbox::sliderFiles(); // ['css' => 'slider.css', 'js' => 'slider.js']
 ```
 
 ```html
+<link rel="stylesheet" href="/assets/lightbox/slider.css">
 <link rel="stylesheet" href="/assets/lightbox/lightbox.css">
+<script src="/assets/lightbox/slider.js" defer></script>
 <script src="/assets/lightbox/lightbox.js" defer></script>
 ```
 
@@ -79,7 +84,7 @@ Lightbox.open(items, { toolbar: { fullscreen: false } });        // для од�
 |---|---|---|
 | `data-download` | `download` | `false` — скрыть «Скачать»; адрес — скачивать другой файл (например, оригинал) |
 | `data-share` | `share` | `false` — скрыть «Поделиться» |
-| `data-zoom` | `zoom` | `false` — отключить приближение |
+| `data-zoom` | `zoom` | `false` — отключить приближение; число — свой максимум |
 
 Скрытая кнопка не защищает файл: адрес картинки всё равно виден в коде страницы.
 
@@ -95,6 +100,10 @@ Lightbox.open(items, { toolbar: { fullscreen: false } });        // для од�
 | `swipeToClose` | `true` | Закрытие свайпом вниз |
 | `thumbs` | `true` | Миниатюры внизу |
 | `zoom` / `zoomMax` | `true` / `4` | Приближение и его максимум |
+| `zoomMin` | `1` | Минимум: меньше 1 — фото можно уменьшить |
+| `zoomOriginal` | `false` | Приближать не больше настоящего размера фото |
+| `zoomFollow` | `false` | Приближенное фото двигается за мышью |
+| `slider` | `{}` | Параметры движка листания: `{ effect: 'fade' }`, `{ direction: 'vertical' }` и другие ([список](docs/slider.md)) |
 | `morph` | `true` | Раскрытие фото из миниатюры страницы |
 | `preload` | `2` | Сколько фото в каждую сторону загружать заранее |
 | `slideshowDelay` | `4000` | Пауза слайдшоу, мс |
@@ -146,6 +155,6 @@ Lightbox.bind('[data-lightbox]', { on: { open: () => ym(ID, 'reachGoal', 'photo_
 
 ## Разработка
 
-Исходники — `dist/lightbox.js` и `dist/lightbox.css` (без сборки). Страница для ручной проверки — `demo/index.html`;
+Исходники — `dist/` (без сборки). Страницы для ручной проверки — `demo/index.html` и `demo/slider.html`, автоматические проверки — `tests/browser/` (в консоли страницы `await go()`);
 для проверки перемотки видео нужен сервер с поддержкой `Range` (например, `npx http-server`).
 Тесты PHP: `composer install && vendor/bin/phpunit`.

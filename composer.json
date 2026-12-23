@@ -1,9 +1,9 @@
 {
   "name": "simflex/lightbox",
-  "description": "Лайтбокс для сайтов и CMS: фото, видео со своим плеером, жесты, слайдшоу, ссылки на фото",
+  "description": "Слайдер и лайтбокс для сайтов и CMS: карусели, эффекты, приближение, фото и видео со своим плеером",
   "type": "library",
   "license": "MIT",
-  "keywords": ["lightbox", "gallery", "video", "zoom", "simflex"],
+  "keywords": ["lightbox", "slider", "carousel", "gallery", "video", "zoom", "simflex"],
   "homepage": "https://github.com/growtask/simflex-lightbox",
   "require": {
     "php": ">=8.1"

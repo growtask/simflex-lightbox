@@ -102,26 +102,24 @@ html.lb-locked {
     transition: opacity var(--_duration) var(--_ease);
 }
 
-.lb__stage {
+.lb__stage.swiper {
     position: absolute;
     inset: 0;
+    z-index: auto;
     overflow: hidden;
     touch-action: none;
 }
 
-.lb__slide {
-    position: absolute;
-    inset: 0;
+.lb__slide.swiper-slide {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 12px;
     padding: calc(var(--_btn-size) + var(--_edge) * 2) calc(var(--_btn-size) + var(--_edge) * 2) calc(var(--_edge) + var(--_thumbs-height));
-    will-change: transform;
 }
 
-.lb--single .lb__slide {
+.lb--single .lb__slide.swiper-slide {
     padding-left: var(--_edge);
     padding-right: var(--_edge);
 }
@@ -132,10 +130,6 @@ html.lb-locked {
 
 .lb--dragging .lb__slide {
     transition: none;
-}
-
-.lb__slide[hidden] {
-    display: none;
 }
 
 .lb__content {
@@ -189,10 +183,6 @@ html.lb-locked {
 
 .lb--zoomed.lb--dragging .lb__image {
     cursor: grabbing;
-}
-
-.lb--zoom-animating .lb__image {
-    transition: transform var(--_duration) var(--_ease);
 }
 
 .lb--dragging .lb__image {
@@ -925,8 +915,8 @@ html.lb-locked {
         --_edge: var(--lb-edge, 16px);
     }
 
-    .lb__slide,
-    .lb--single .lb__slide {
+    .lb__slide.swiper-slide,
+    .lb--single .lb__slide.swiper-slide {
         padding: calc(var(--_btn-size) + var(--_edge) * 2) 0 calc(var(--_edge) + var(--_thumbs-height));
     }
 
