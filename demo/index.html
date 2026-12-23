@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Lightbox demo</title>
+    <link rel="stylesheet" href="../dist/lightbox.css">
+    <style>
+        body { margin: 0; padding: 32px; font-family: Inter, system-ui, sans-serif; background: #edf3fa; color: #262626; }
+        h2 { margin: 32px 0 12px; font-size: 18px; }
+        .grid { display: flex; flex-wrap: wrap; gap: 12px; }
+        .grid a { display: block; width: 160px; height: 120px; border-radius: 12px; overflow: hidden; background: #dadfe5; }
+        .grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .btn { display: inline-flex; align-items: center; padding: 12px 16px; border-radius: 12px; background: #262626; color: #fff; text-decoration: none; border: 0; font: inherit; cursor: pointer; }
+        .card { width: 280px; height: 200px; }
+        .tall { height: 2000px; }
+    </style>
+</head>
+<body>
+    <h2>Галерея с подписями</h2>
+    <div class="grid">
+        <a href="assets/89129309976.webp" data-lightbox="g1" data-caption="Первая картинка">
+            <img src="assets/89129309976.webp" alt="1">
+        </a>
+        <a href="assets/89129723714.webp" data-lightbox="g1" data-download="assets/89129309976.webp" data-share="false" data-caption="Вторая картинка, <b>подпись с HTML</b>">
+            <img src="assets/89129723714.webp" alt="2">
+        </a>
+        <a href="assets/89130601182.webp" data-lightbox="g1" data-download="false" data-zoom="false">
+            <img src="assets/89130601182.webp" alt="3">
+        </a>
+        <a href="assets/93619981049d2f5.mp4" data-lightbox="g1" data-caption="Видео в той же галерее">
+            <img src="assets/87050820118_poster.webp" alt="video">
+        </a>
+        <a href="#demo-inline" data-lightbox="g1">
+            <img src="assets/89388737484.webp" alt="inline">
+        </a>
+        <a href="assets/missing.webp" data-lightbox="g1" data-caption="Битая ссылка">
+            <img src="assets/89392449279.webp" alt="broken">
+        </a>
+    </div>
+
+    <h2>Одиночная картинка</h2>
+    <div class="grid">
+        <a href="assets/89392678471.webp" data-lightbox>
+            <img src="assets/89392678471.webp" alt="single">
+        </a>
+    </div>
+
+    <h2>Совместимость с data-fancybox и html5video</h2>
+    <div class="grid">
+        <a href="assets/26611037988e868.mp4" data-fancybox="legacy" data-type="html5video">
+            <img src="assets/89393202454.webp" alt="legacy video">
+        </a>
+        <a href="assets/89393517084.webp" data-fancybox="legacy">
+            <img src="assets/89393517084.webp" alt="legacy">
+        </a>
+    </div>
+
+    <h2>Программное открытие</h2>
+    <button class="btn" type="button" id="open-api">Lightbox.open([...])</button>
+    <button class="btn" type="button" id="open-kiosk">Размер l (киоск)</button>
+
+    <div id="demo-inline" hidden style="max-width: 480px">
+        <h3 style="margin-top: 0">Inline-контент</h3>
+        <p>Блок со страницы переезжает в окно и возвращается обратно после закрытия.</p>
+        <input type="text" placeholder="Поле ввода: стрелки здесь не листают">
+    </div>
+
+    <div class="tall"></div>
+
+    <script src="../dist/lightbox.js"></script>
+    <script>
+        Lightbox.bind('[data-lightbox]', {
+            on: {
+                change: function (e) { console.log('change', e.index); },
+                close: function (e) { console.log('close', e.index); }
+            }
+        });
+        Lightbox.bind('[data-fancybox]');
+
+        document.getElementById('open-api').addEventListener('click', function () {
+            Lightbox.open([
+                { src: 'assets/89393640837.webp', caption: 'Из массива' },
+                { html: '<h3 style="margin-top:0">HTML-строка</h3><p>Любая разметка.</p>' },
+                { src: 'assets/89396996450.webp' }
+            ]);
+        });
+        document.getElementById('open-kiosk').addEventListener('click', function () {
+            Lightbox.open([
+                'assets/89396999988.webp',
+                'assets/90229076406.webp'
+            ], { size: 'l' });
+        });
+    </script>
+</body>
+</html>
