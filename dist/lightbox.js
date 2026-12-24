@@ -68,6 +68,9 @@
         thumbs: true,
         zoom: true,
         zoomMax: 4,
+        zoomMin: 1,
+        zoomOriginal: false,
+        zoomFollow: false,
         morph: true,
         hash: true,
         preload: 2,
@@ -87,6 +90,7 @@
             remember: true,
             controlsList: 'nodownload'
         },
+        slider: {},
         l10n: {},
         on: {}
     };
@@ -95,6 +99,8 @@
     var VIDEO_RE = /\.(mp4|webm|ogv|ogg|mov|m4v)$/i;
     var NO_DRAG = '.lb__btn, .lb__thumbs, .lb__vc, .lb__unmute, video, iframe, input, textarea, select, button, a[href], [contenteditable], [data-lightbox-nodrag]';
     var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, video[controls], [tabindex]:not([tabindex="-1"])';
+
+    var ZOOMABLE = '.lb__image, .lb__inline .swiper-zoom-target';
 
     var current = null;
     var bindings = [];
@@ -195,6 +201,7 @@
         result.video = assign({}, DEFAULTS.video, options.video);
         result.toolbar = assign({}, DEFAULTS.toolbar, options.toolbar);
         result.l10n = assign({}, L10N, options.l10n);
+        result.slider = assign({}, DEFAULTS.slider, options.slider);
         result.on = assign({}, options.on);
         return result;
     }
@@ -660,6 +667,10 @@
         }
     }
 
+    Object.defineProperty(Lightbox.prototype, 'zoom', {
+        get: function () { return this.zoomer ? this.zoomer.state : null; }
+    });
+
     Lightbox.prototype.on = function (name, fn) {
         (this.listeners[name] = this.listeners[name] || []).push(fn);
         return this;
@@ -681,6 +692,10 @@
 
     Lightbox.prototype.open = function () {
         if (!this.count || this.isOpen) return this;
+        if (!global.SimflexSlider) {
+            console.error('Lightbox: подключите slider.js раньше lightbox.js');
+            return this;
+        }
         var inheritedHistory = false;
         this.lastFocus = document.activeElement;
         if (current && current !== this) {
@@ -703,7 +718,7 @@
             this.pushHistory();
         }
 
-        this.setIndex(this.index, 0, false);
+        this.setIndex(this.index, 0);
         this.emit('open');
 
         var root = this.root;
@@ -775,7 +790,9 @@
         root.tabIndex = -1;
 
         this.backdrop = create('div', 'lb__backdrop');
-        this.stage = create('div', 'lb__stage');
+        this.stage = create('div', 'lb__stage swiper');
+        this.track = create('div', 'lb__track swiper-wrapper');
+        this.stage.appendChild(this.track);
         var toolbar = create('div', 'lb__toolbar');
         this.counter = create('div', 'lb__counter');
         this.counter.setAttribute('aria-live', 'polite');
@@ -806,6 +823,68 @@
 
         document.body.appendChild(root);
         this.root = root;
+        this.buildSlider();
+    };
+
+    Lightbox.prototype.buildSlider = function () {
+        var self = this;
+        var Slider = global.SimflexSlider;
+        for (var i = 0; i < this.count; i++) this.slideFor(i);
+        this.zoomer = new Slider.Zoomer({
+            max: function (target) { return self.maxZoom(target); },
+            min: function () { return parseFloat(self.options.zoomMin) || 1; },
+            duration: function () { return self.duration(); },
+            onBegin: function () {
+                self.root.classList.add('lb--zoomed');
+                self.root.classList.toggle('lb--immersive', self.pointerType === 'touch');
+                self.root.classList.remove('lb--ui');
+                clearTimeout(self.slideTimer);
+                self.resetTimer();
+            },
+            onEnd: function () {
+                self.lastTap = null;
+                clearTimeout(self.uiTimer);
+                if (self.root) self.root.classList.remove('lb--zoomed', 'lb--immersive', 'lb--ui');
+            },
+            onChange: function (scale) {
+                self.syncZoomButton();
+                self.emit('zoom', { scale: scale });
+                if (scale === 1 && self.playing && !self.isClosing) self.scheduleSlide();
+            }
+        });
+        var slider = new Slider(this.stage, assign({
+            spaceBetween: parseFloat(getComputedStyle(this.root).getPropertyValue('--_gap')) || 0,
+            speed: this.duration(),
+            jumpOver: true,
+            longSwipesRatio: 0.15,
+            touchEventsTarget: 'container',
+            preventClicks: false,
+            preventClicksPropagation: false,
+            a11y: false
+        }, this.options.slider, {
+            init: false,
+            initialSlide: this.index,
+            loop: this.loop,
+            runCallbacksOnInit: false,
+            noSwipingSelector: NO_DRAG
+        }));
+        slider.zoomHolds = function (dx, dy) { return self.zoomHolds(dx, dy); };
+        slider.init();
+        this.loop = slider.loopActive;
+        this.slider = slider;
+        slider.on('slideChange', function (s) {
+            self.setIndex(s.activeIndex, s.swipeDirection === 'prev' ? -1 : 1);
+        });
+    };
+
+    Lightbox.prototype.zoomHolds = function (dx, dy) {
+        var z = this.zoom;
+        if (!z || z.scale <= 1) return false;
+        var vertical = this.slider.isVertical();
+        var range = this.zoomer.bounds()[vertical ? 'y' : 'x'];
+        var at = vertical ? z.y : z.x;
+        var d = vertical ? dy : dx;
+        return !((d > 0 && at >= range[1] - 1) || (d < 0 && at <= range[0] + 1));
     };
 
     Lightbox.prototype.buildThumbs = function (root) {
@@ -928,65 +1007,43 @@
         return this.count > 1 && (this.loop || this.index < this.count - 1);
     };
 
-    Lightbox.prototype.position = function (i) {
-        if (i === this.index) return 0;
-        if (this.jump) return i === this.jump.from ? -this.jump.dir : null;
-        if (this.hasNext() && i === this.wrap(this.index + 1)) return 1;
-        if (this.hasPrev() && i === this.wrap(this.index - 1)) return -1;
-        return null;
-    };
-
-    Lightbox.prototype.endJump = function () {
-        if (!this.jump) return;
-        clearTimeout(this.jumpTimer);
-        this.jump = null;
-    };
-
     Lightbox.prototype.next = function () {
-        this.endJump();
-        if (this.hasNext()) this.setIndex(this.wrap(this.index + 1), 1, true);
-        else this.layout(0, true);
+        if (this.hasNext()) this.slider.slideNext();
     };
 
     Lightbox.prototype.prev = function () {
-        this.endJump();
-        if (this.hasPrev()) this.setIndex(this.wrap(this.index - 1), -1, true);
-        else this.layout(0, true);
+        if (this.hasPrev()) this.slider.slidePrev();
     };
 
     Lightbox.prototype.goTo = function (i) {
         i = this.wrap(parseInt(i, 10) || 0);
-        if (i === this.index) return;
-        this.endJump();
-        var near = i === this.wrap(this.index + 1) ? 1 : i === this.wrap(this.index - 1) ? -1 : 0;
-        if (near) return this.setIndex(i, near, true);
-        var dir = i > this.index ? 1 : -1;
-        var self = this;
-        this.jump = { from: this.index, to: i, dir: dir };
-        this.setIndex(i, dir, true);
-        this.jumpTimer = setTimeout(function () {
-            self.jump = null;
-            if (self.root) self.layout(0, false);
-        }, reducedMotion() ? 0 : (parseFloat(getComputedStyle(this.root).getPropertyValue('--_duration')) || 0.25) * 1000);
+        if (i !== this.index) this.slider.slideTo(i);
     };
 
-    Lightbox.prototype.setIndex = function (i, direction, animate) {
+    Lightbox.prototype.setIndex = function (i, direction) {
         var prevIndex = this.index;
-        var changed = i !== prevIndex || !this.slides[i];
-        if (prevIndex !== i) this.resetZoom(false);
-        if (prevIndex !== i && this.slides[prevIndex]) this.deactivate(prevIndex);
+        if (prevIndex !== i) {
+            this.resetZoom(false);
+            this.deactivate(prevIndex);
+        }
         this.index = i;
-
         this.load(i);
-        if (this.hasNext()) this.load(this.wrap(i + 1));
-        if (this.hasPrev()) this.load(this.wrap(i - 1));
-        this.preload(i);
-
-        this.layout(0, animate);
+        this.loadAround(i);
         this.activate(i);
         this.updateUi();
         if (this.playing) this.scheduleSlide();
-        if (changed && prevIndex !== i) this.emit('change', { prevIndex: prevIndex, direction: direction });
+        if (prevIndex !== i) this.emit('change', { prevIndex: prevIndex, direction: direction });
+    };
+
+    Lightbox.prototype.loadAround = function (i) {
+        var shown = Math.ceil(this.slider.slidesPerViewDynamic());
+        var loading = this.slides[i].getAttribute('data-state') === 'loading';
+        if (loading && shown < 2 && !this.slider.effect) return;
+        for (var k = 1; k <= shown; k++) {
+            if (this.loop || i + k < this.count) this.load(this.wrap(i + k));
+            if (this.loop || i - k >= 0) this.load(this.wrap(i - k));
+        }
+        if (!loading) this.preload(i);
     };
 
     Lightbox.prototype.updateUi = function () {
@@ -1008,7 +1065,7 @@
         var slide = this.slides[this.index];
         var ready = !!slide && slide.getAttribute('data-state') === 'ready';
         var media = item.type === 'image' || item.type === 'video';
-        if (this.btnZoom) this.btnZoom.hidden = !(item.type === 'image' && ready && !off(item.zoom));
+        if (this.btnZoom) this.btnZoom.hidden = !this.currentImage();
         if (this.btnDownload) this.btnDownload.hidden = off(item.download) || !(customUrl(item.download) || (media && ready));
         if (this.btnShare) this.btnShare.hidden = off(item.share) || !this.shareUrl();
         this.syncZoomButton();
@@ -1178,47 +1235,22 @@
         }
     };
 
-    Lightbox.prototype.layout = function (offset, animate) {
-        offset = offset || 0;
-        this.root.classList.toggle('lb--animating', !!animate);
-        for (var key in this.slides) {
-            var slide = this.slides[key];
-            var pos = this.position(+key);
-            if (pos === null) {
-                slide.hidden = true;
-                continue;
-            }
-            var transform = 'translate3d(calc(' + (pos * 100) + '% + ' + (pos * this.gap() + offset) + 'px), 0, 0)';
-            if (slide.hidden) {
-                slide.hidden = false;
-                slide.style.transition = 'none';
-                var enter = this.jump && animate && +key === this.jump.to ? this.jump.dir : null;
-                slide.style.transform = enter === null ? transform
-                    : 'translate3d(calc(' + (enter * 100) + '% + ' + (enter * this.gap()) + 'px), 0, 0)';
-                slide.offsetWidth;
-                slide.style.transition = '';
-                if (enter !== null) slide.style.transform = transform;
-            } else {
-                slide.style.transform = transform;
-            }
-        }
-    };
-
-    Lightbox.prototype.gap = function () {
-        if (this._gap == null) {
-            this._gap = parseFloat(getComputedStyle(this.root).getPropertyValue('--_gap')) || 0;
-        }
-        return this._gap;
+    Lightbox.prototype.settle = function () {
+        var slide = this.slides[this.index];
+        this.root.classList.add('lb--animating');
+        this.root.style.removeProperty('--_drag-fade');
+        if (!slide) return;
+        slide.style.transform = '';
+        if (this.slider.effect) this.slider.render(this.slider.rendered);
     };
 
     Lightbox.prototype.slideFor = function (i) {
         if (this.slides[i]) return this.slides[i];
         var item = this.items[i];
-        var slide = create('div', 'lb__slide');
+        var slide = create('div', 'lb__slide swiper-slide');
         slide.setAttribute('data-type', item.type);
         if (!this.options.zoom || off(item.zoom)) slide.setAttribute('data-zoom', 'off');
         slide.setAttribute('aria-roledescription', 'slide');
-        slide.hidden = true;
         var content = create('div', 'lb__content');
         slide.appendChild(content);
         if (item.caption) {
@@ -1226,7 +1258,7 @@
             caption.innerHTML = item.caption;
             slide.appendChild(caption);
         }
-        this.stage.appendChild(slide);
+        this.track.appendChild(slide);
         this.slides[i] = slide;
         return slide;
     };
@@ -1252,6 +1284,7 @@
             if (loader) loader.remove();
             if (i === self.index && self.root) self.syncToolbar();
             self.emit('load', { index: i, item: item, slide: slide });
+            if (i === self.index && self.root) self.loadAround(i);
         };
         var fail = function () {
             if (slide.getAttribute('data-state') !== 'loading') return;
@@ -1260,6 +1293,7 @@
             content.innerHTML = '';
             content.appendChild(create('div', 'lb__error', '')).textContent = self.options.l10n.error;
             self.emit('error', { index: i, item: item, slide: slide });
+            if (i === self.index && self.root) self.loadAround(i);
         };
 
         var render = this['render_' + item.type] || this.render_image;
@@ -1504,11 +1538,8 @@
             if (e.pointerType === 'touch' && Object.keys(this.points).length === 2) this.startPinch();
             return;
         }
-        this.stopInertia();
-        if (this.jump) {
-            this.endJump();
-            this.layout(0, false);
-        }
+        this.zoomer.stop();
+        this.root.classList.remove('lb--animating');
         var inInline = !!e.target.closest('.lb__inline');
         this.pointer = {
             id: e.pointerId,
@@ -1521,8 +1552,7 @@
             target: e.target,
             noDrag: !!e.target.closest(NO_DRAG),
             noVertical: inInline,
-            zoom: this.zoom ? { x: this.zoom.x, y: this.zoom.y } : null,
-            samples: []
+            zoom: !!this.zoom
         };
     };
 
@@ -1533,9 +1563,13 @@
             point.y = e.clientY;
         }
         var p = this.pointer;
-        if (!p) return;
+        if (!p) {
+            if (this.options.zoomFollow && this.zoom && e.pointerType === 'mouse') this.followZoom(e);
+            return;
+        }
         if (p.axis === 'pinch') {
-            this.movePinch();
+            var pts = this.pinchPoints();
+            if (pts) this.zoomer.movePinch(pts[0], pts[1]);
             return;
         }
         if (p.id !== e.pointerId) return;
@@ -1549,27 +1583,20 @@
                 return;
             }
             var horizontal = Math.abs(p.dx) > Math.abs(p.dy);
-            if (p.zoom && this.zoom) p.axis = 'pan';
-            else if (horizontal && this.count > 1) p.axis = 'x';
-            else if (!horizontal && this.options.swipeToClose && !p.noVertical) p.axis = 'y';
+            if (this.slider.touch && this.slider.touch.moved) p.axis = 'x';
+            else if (p.zoom && this.zoom) p.axis = 'pan';
+            else if (!horizontal && this.options.swipeToClose && !p.noVertical && this.slider.isHorizontal()) p.axis = 'y';
             else p.axis = 'none';
+            if (p.axis === 'pan') this.zoomer.startPan();
             if (p.axis !== 'none') {
+                if (p.axis === 'y') this.slider.cancelTouch();
                 this.root.classList.add('lb--dragging');
                 try { this.root.setPointerCapture(p.id); } catch (err) {}
             }
         }
 
         if (p.axis === 'pan') {
-            var now = performance.now();
-            p.samples.push({ t: now, x: e.clientX, y: e.clientY });
-            while (p.samples.length > 2 && now - p.samples[0].t > 100) p.samples.shift();
-            this.zoom.x = p.zoom.x + p.dx;
-            this.zoom.y = p.zoom.y + p.dy;
-            this.applyZoom(false);
-        } else if (p.axis === 'x') {
-            var dx = p.dx;
-            if ((dx > 0 && !this.hasPrev()) || (dx < 0 && !this.hasNext())) dx = dx / 3;
-            this.layout(dx, false);
+            this.zoomer.movePan(p.dx, p.dy);
         } else if (p.axis === 'y') {
             var slide = this.slides[this.index];
             var progress = Math.min(Math.abs(p.dy) / (this.root.clientHeight * 0.5), 1);
@@ -1585,7 +1612,7 @@
         if (p.axis === 'pinch') {
             this.pointer = null;
             this.root.classList.remove('lb--dragging');
-            this.endPinch();
+            this.zoomer.endPinch();
             return;
         }
         if (p.id !== e.pointerId) return;
@@ -1594,25 +1621,16 @@
         var dt = Math.max(performance.now() - p.t, 1);
 
         if (p.axis === 'pan') {
-            this.fling(p.samples);
+            this.zoomer.endPan();
             return;
         }
-        if (p.axis === 'none') return;
-        if (p.axis === 'x') {
-            var vx = p.dx / dt;
-            var threshold = Math.min(80, this.root.clientWidth * 0.15);
-            if ((p.dx < -threshold || vx < -0.4) && this.hasNext()) this.next();
-            else if ((p.dx > threshold || vx > 0.4) && this.hasPrev()) this.prev();
-            else this.layout(0, true);
-            return;
-        }
+        if (p.axis === 'none' || p.axis === 'x') return;
         if (p.axis === 'y') {
             var vy = p.dy / dt;
             if (Math.abs(p.dy) > 120 || Math.abs(vy) > 0.5) {
                 this.close({ swipe: p.dy });
             } else {
-                this.root.style.removeProperty('--_drag-fade');
-                this.layout(0, true);
+                this.settle();
             }
             return;
         }
@@ -1628,7 +1646,7 @@
         this.lastTap = image ? { t: now, x: e.clientX, y: e.clientY } : null;
         if (image && last && now - last.t < 300 && Math.abs(e.clientX - last.x) < 30 && Math.abs(e.clientY - last.y) < 30) {
             this.lastTap = null;
-            var max = this.maxZoom();
+            var max = this.maxZoom(image);
             var z = this.zoom;
             if (!z) this.zoomTo(Math.min(2, max), e.clientX, e.clientY, true);
             else if (z.scale < max - 0.01) this.zoomTo(Math.min(z.scale * 2, max), e.clientX, e.clientY, true);
@@ -1651,7 +1669,7 @@
 
     Lightbox.prototype.zoomTarget = function (target) {
         if (!target || !target.closest) return null;
-        var img = target.closest('.lb__image');
+        var img = target.closest(ZOOMABLE);
         return img && img === this.currentImage() ? img : null;
     };
 
@@ -1659,56 +1677,33 @@
         if (!this.options.zoom || off(this.items[this.index].zoom)) return null;
         var slide = this.slides[this.index];
         if (!slide || slide.getAttribute('data-state') !== 'ready') return null;
-        return slide.querySelector('.lb__image');
+        return slide.querySelector(ZOOMABLE);
     };
 
-    Lightbox.prototype.maxZoom = function () {
-        return Math.max(parseFloat(this.options.zoomMax) || 4, 1);
-    };
-
-    Lightbox.prototype.beginZoom = function (img) {
-        img.style.transition = 'none';
-        img.style.transform = 'none';
-        var r = img.getBoundingClientRect();
-        img.style.transition = '';
-        if (!r.width || !r.height) {
-            img.style.transform = '';
-            return null;
+    Lightbox.prototype.maxZoom = function (target) {
+        var own = parseFloat(this.items[this.index].zoom);
+        if (own > 0) return Math.max(own, 1);
+        if (this.options.zoomOriginal && target && target.naturalWidth && target.offsetWidth) {
+            return Math.max(target.naturalWidth / target.offsetWidth, 1);
         }
-        this.zoom = { img: img, scale: 1, ox: r.left + r.width / 2, oy: r.top + r.height / 2, w: r.width, h: r.height, x: 0, y: 0 };
-        this.root.classList.add('lb--zoomed');
-        this.root.classList.toggle('lb--immersive', this.pointerType === 'touch');
-        this.root.classList.remove('lb--ui');
-        clearTimeout(this.slideTimer);
-        this.resetTimer();
-        return this.zoom;
+        return Math.max(parseFloat(this.options.zoomMax) || 4, 1);
     };
 
     Lightbox.prototype.zoomTo = function (scale, cx, cy, animate) {
         var img = this.currentImage();
-        if (!img) return;
-        var z = this.zoom || this.beginZoom(img);
-        if (!z) return;
-        scale = Math.min(Math.max(scale, 1), this.maxZoom());
-        if (scale <= 1.001) {
-            this.resetZoom(animate);
-            return;
-        }
-        var qx = (cx - z.ox - z.x) / z.scale;
-        var qy = (cy - z.oy - z.y) / z.scale;
-        z.scale = scale;
-        z.x = cx - z.ox - qx * scale;
-        z.y = cy - z.oy - qy * scale;
-        this.applyZoom(animate);
-        this.syncZoomButton();
-        this.emit('zoom', { scale: scale });
+        if (img) this.zoomer.to(img, this.stage, scale, cx, cy, animate);
     };
 
     Lightbox.prototype.zoomBy = function (factor) {
-        if (!this.currentImage()) return;
-        var r = this.stage.getBoundingClientRect();
-        this.stopInertia();
-        this.zoomTo((this.zoom ? this.zoom.scale : 1) * factor, r.left + r.width / 2, r.top + r.height / 2, true);
+        this.zoomTo(this.zoomer.scale * factor, undefined, undefined, true);
+    };
+
+    Lightbox.prototype.followZoom = function (e) {
+        var z = this.zoom;
+        var b = this.zoomer.bounds();
+        z.x = b.x[1] + (b.x[0] - b.x[1]) * e.clientX / this.stage.clientWidth;
+        z.y = b.y[1] + (b.y[0] - b.y[1]) * e.clientY / this.stage.clientHeight;
+        this.zoomer.apply(false);
     };
 
     Lightbox.prototype.toggleZoom = function () {
@@ -1719,12 +1714,9 @@
     Lightbox.prototype.onWheel = function (e) {
         if (this.isClosing || !this.currentImage()) return;
         if (e.target.closest('.lb__inline, .lb__thumbs, .lb__caption, .lb__player, .lb__frame')) return;
-        if (!this.zoom && !e.target.closest('.lb__image')) return;
+        if (!this.zoom && !e.target.closest(ZOOMABLE)) return;
         e.preventDefault();
-        var dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
-        var factor = Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015));
-        this.stopInertia();
-        this.zoomTo((this.zoom ? this.zoom.scale : 1) * factor, e.clientX, e.clientY, false);
+        this.zoomTo(this.zoomer.scale * this.zoomer.wheelFactor(e), e.clientX, e.clientY, false);
     };
 
     Lightbox.prototype.pinchPoints = function () {
@@ -1737,133 +1729,18 @@
         var img = this.currentImage();
         var pts = this.pinchPoints();
         if (!p || !img || !pts) return;
-        if (p.axis === 'x' || p.axis === 'y') {
-            this.root.style.removeProperty('--_drag-fade');
-            this.layout(0, true);
-        }
-        var z = this.zoom || this.beginZoom(img);
-        if (!z) return;
-        var mx = (pts[0].x + pts[1].x) / 2;
-        var my = (pts[0].y + pts[1].y) / 2;
+        this.slider.cancelTouch();
+        if (p.axis === 'y') this.settle();
+        if (!this.zoomer.startPinch(img, this.stage, pts[0], pts[1])) return;
         p.axis = 'pinch';
-        p.pinch = {
-            d: Math.max(Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), 1),
-            s: z.scale,
-            qx: (mx - z.ox - z.x) / z.scale,
-            qy: (my - z.oy - z.y) / z.scale
-        };
         this.root.classList.add('lb--dragging');
         for (var id in this.points) {
             try { this.root.setPointerCapture(+id); } catch (err) {}
         }
     };
 
-    Lightbox.prototype.movePinch = function () {
-        var z = this.zoom;
-        var pts = this.pinchPoints();
-        if (!z || !pts) return;
-        var pinch = this.pointer.pinch;
-        var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-        var scale = Math.min(Math.max(pinch.s * d / pinch.d, 0.6), this.maxZoom() * 1.25);
-        var mx = (pts[0].x + pts[1].x) / 2;
-        var my = (pts[0].y + pts[1].y) / 2;
-        z.scale = scale;
-        z.x = mx - z.ox - pinch.qx * scale;
-        z.y = my - z.oy - pinch.qy * scale;
-        this.applyZoom(false, true);
-    };
-
-    Lightbox.prototype.endPinch = function () {
-        var z = this.zoom;
-        if (!z) return;
-        if (z.scale < 1.05) {
-            this.resetZoom(true);
-            return;
-        }
-        z.scale = Math.min(z.scale, this.maxZoom());
-        this.applyZoom(true);
-        this.syncZoomButton();
-        this.emit('zoom', { scale: z.scale });
-    };
-
-    Lightbox.prototype.fling = function (samples) {
-        if (!this.zoom || samples.length < 2) return;
-        var a = samples[0];
-        var b = samples[samples.length - 1];
-        var dt = b.t - a.t;
-        if (dt <= 0 || performance.now() - b.t > 80 || reducedMotion()) return;
-        var vx = (b.x - a.x) / dt;
-        var vy = (b.y - a.y) / dt;
-        if (Math.hypot(vx, vy) < 0.25) return;
-        var self = this;
-        var last = performance.now();
-        var step = function (now) {
-            var z = self.zoom;
-            if (!z) return;
-            var ms = Math.min(Math.max(now - last, 1), 32);
-            last = now;
-            var tx = z.x + vx * ms;
-            var ty = z.y + vy * ms;
-            z.x = tx;
-            z.y = ty;
-            self.applyZoom(false);
-            if (Math.abs(z.x - tx) > 0.5) vx = 0;
-            if (Math.abs(z.y - ty) > 0.5) vy = 0;
-            var decay = Math.pow(0.94, ms / 16);
-            vx *= decay;
-            vy *= decay;
-            if (Math.hypot(vx, vy) < 0.02) {
-                self.inertia = null;
-                return;
-            }
-            self.inertia = requestAnimationFrame(step);
-        };
-        this.inertia = requestAnimationFrame(step);
-    };
-
-    Lightbox.prototype.stopInertia = function () {
-        if (this.inertia) cancelAnimationFrame(this.inertia);
-        this.inertia = null;
-    };
-
-    Lightbox.prototype.clampZoom = function () {
-        var z = this.zoom;
-        var area = this.stage.getBoundingClientRect();
-        var w = z.w * z.scale;
-        var h = z.h * z.scale;
-        var clamp = function (t, o, size, start, length) {
-            if (size <= length) return start + length / 2 - o;
-            var min = start + length - o - size / 2;
-            var max = start - o + size / 2;
-            return Math.min(Math.max(t, min), max);
-        };
-        z.x = clamp(z.x, z.ox, w, area.left, area.width);
-        z.y = clamp(z.y, z.oy, h, area.top, area.height);
-    };
-
-    Lightbox.prototype.applyZoom = function (animate, free) {
-        var z = this.zoom;
-        if (!z) return;
-        if (!free) this.clampZoom();
-        this.root.classList.toggle('lb--zoom-animating', !!animate);
-        z.img.style.transform = 'translate3d(' + z.x + 'px, ' + z.y + 'px, 0) scale(' + z.scale + ')';
-    };
-
     Lightbox.prototype.resetZoom = function (animate) {
-        this.stopInertia();
-        var z = this.zoom;
-        if (!z) return;
-        this.zoom = null;
-        this.lastTap = null;
-        if (this.root) {
-            this.root.classList.toggle('lb--zoom-animating', !!animate);
-            this.root.classList.remove('lb--zoomed', 'lb--immersive', 'lb--ui');
-        }
-        clearTimeout(this.uiTimer);
-        z.img.style.transform = '';
-        this.syncZoomButton();
-        this.emit('zoom', { scale: 1 });
-        if (this.playing && !this.isClosing) this.scheduleSlide();
+        if (this.zoomer) this.zoomer.reset(animate);
     };
 
     Lightbox.prototype.onPointerCancel = function (e) {
@@ -1872,12 +1749,9 @@
         if (!p) return;
         this.pointer = null;
         this.root.classList.remove('lb--dragging');
-        if (p.axis === 'pinch') {
-            this.endPinch();
-            return;
-        }
-        this.root.style.removeProperty('--_drag-fade');
-        this.layout(0, true);
+        if (p.axis === 'pinch') this.zoomer.endPinch();
+        else if (p.axis === 'pan') this.zoomer.endPan();
+        else if (p.axis === 'y') this.settle();
     };
 
     Lightbox.prototype.onTap = function (target) {
@@ -1937,7 +1811,6 @@
     Lightbox.prototype.destroy = function () {
         if (!this.isOpen) return;
         this.isOpen = false;
-        this.endJump();
         var h = this.handlers;
         document.removeEventListener('keydown', h.keydown, true);
         global.removeEventListener('popstate', h.popstate);
@@ -1945,8 +1818,10 @@
         document.removeEventListener('fullscreenchange', h.fullscreen);
         document.removeEventListener('webkitfullscreenchange', h.fullscreen);
         this.stopSlideshow();
-        this.stopInertia();
+        this.zoomer.stop();
+        this.slider.destroy(true, false);
         clearTimeout(this.toastTimer);
+        clearTimeout(this.uiTimer);
         for (var key in this.slides) {
             if (this.slides[key].lbPlayer) this.slides[key].lbPlayer.destroy();
         }
