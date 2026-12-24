@@ -1027,17 +1027,23 @@
             this.deactivate(prevIndex);
         }
         this.index = i;
-        var shown = Math.ceil(this.slider.slidesPerViewDynamic());
         this.load(i);
-        for (var k = 1; k <= shown; k++) {
-            if (this.loop || i + k < this.count) this.load(this.wrap(i + k));
-            if (this.loop || i - k >= 0) this.load(this.wrap(i - k));
-        }
-        this.preload(i);
+        this.loadAround(i);
         this.activate(i);
         this.updateUi();
         if (this.playing) this.scheduleSlide();
         if (prevIndex !== i) this.emit('change', { prevIndex: prevIndex, direction: direction });
+    };
+
+    Lightbox.prototype.loadAround = function (i) {
+        var shown = Math.ceil(this.slider.slidesPerViewDynamic());
+        var loading = this.slides[i].getAttribute('data-state') === 'loading';
+        if (loading && shown < 2 && !this.slider.effect) return;
+        for (var k = 1; k <= shown; k++) {
+            if (this.loop || i + k < this.count) this.load(this.wrap(i + k));
+            if (this.loop || i - k >= 0) this.load(this.wrap(i - k));
+        }
+        if (!loading) this.preload(i);
     };
 
     Lightbox.prototype.updateUi = function () {
@@ -1278,6 +1284,7 @@
             if (loader) loader.remove();
             if (i === self.index && self.root) self.syncToolbar();
             self.emit('load', { index: i, item: item, slide: slide });
+            if (i === self.index && self.root) self.loadAround(i);
         };
         var fail = function () {
             if (slide.getAttribute('data-state') !== 'loading') return;
@@ -1286,6 +1293,7 @@
             content.innerHTML = '';
             content.appendChild(create('div', 'lb__error', '')).textContent = self.options.l10n.error;
             self.emit('error', { index: i, item: item, slide: slide });
+            if (i === self.index && self.root) self.loadAround(i);
         };
 
         var render = this['render_' + item.type] || this.render_image;
